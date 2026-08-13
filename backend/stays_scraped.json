@@ -1,0 +1,58 @@
+[
+  {
+    "id": "scraped_near_1",
+    "name": "Memory Homestay Đà Lạt (Gần bạn)",
+    "location": "Cách bạn 0.8 km • Hùng Vương, Đà Lạt",
+    "type": "Homestay",
+    "price": "450k/đêm",
+    "rating": 4.8,
+    "note": "View thung lũng đèn cực đẹp về đêm, cách vị trí của bạn 0.8km.",
+    "iconName": "terrain",
+    "color": "0xFF4F8F7A",
+    "latitude": 37.335809569999995,
+    "longitude": -122.02553391000001,
+    "distance_km": 0.8
+  },
+  {
+    "id": "scraped_near_2",
+    "name": "Cú Trên Cây Homestay",
+    "location": "Cách bạn 1.5 km • Đặng Thái Thân, Đà Lạt",
+    "type": "Homestay",
+    "price": "550k/đêm",
+    "rating": 4.6,
+    "note": "Thiết kế tổ chim độc đáo, nằm trong bán kính 5km.",
+    "iconName": "terrain",
+    "color": "0xFF4F8F7A",
+    "latitude": 37.32480957,
+    "longitude": -122.02453391,
+    "distance_km": 1.5
+  },
+  {
+    "id": "scraped_near_3",
+    "name": "Grand Central Hotel",
+    "location": "Cách bạn 2.2 km • Trung tâm Đà Lạt",
+    "type": "Hotel",
+    "price": "1200k/đêm",
+    "rating": 4.7,
+    "note": "Khách sạn sang trọng đầy đủ tiện nghi, cách bạn 2.2km.",
+    "iconName": "business",
+    "color": "0xFF296EAB",
+    "latitude": 37.34380957,
+    "longitude": -122.03853391,
+    "distance_km": 2.2
+  },
+  {
+    "id": "scraped_near_4",
+    "name": "Nhà Nghi Motel Hướng Dương",
+    "location": "Cách bạn 3.1 km • Phan Chu Trinh, Đà Lạt",
+    "type": "Motel",
+    "price": "250k/đêm",
+    "rating": 4.3,
+    "note": "Giá rẻ bình dân, vị trí thuận tiện.",
+    "iconName": "hotel",
+    "color": "0xFFBF6B47",
+    "latitude": 37.31680957,
+    "longitude": -122.04253391,
+    "distance_km": 3.1
+  }
+]

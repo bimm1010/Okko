@@ -1,0 +1,28 @@
+# macOS
+.DS_Store
+
+# IDEs and editors
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+.env
+
+# Flutter specific (handled by okko_flutter/.gitignore but added here for safety)
+okko_flutter/build/
+okko_flutter/.dart_tool/
+okko_flutter/.flutter-plugins
+okko_flutter/.flutter-plugins-dependencies
+okko_flutter/local.properties
