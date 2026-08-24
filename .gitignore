@@ -26,3 +26,6 @@ okko_flutter/.dart_tool/
 okko_flutter/.flutter-plugins
 okko_flutter/.flutter-plugins-dependencies
 okko_flutter/local.properties
+
+# Logs
+*.log

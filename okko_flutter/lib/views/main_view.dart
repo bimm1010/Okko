@@ -22,10 +22,11 @@ class MainView extends StatefulWidget {
 }
 
 class _MainViewState extends State<MainView> {
-  List<Stay> _stays = [];
+  List<Stay> _stays = Stay.sampleData;
   String _selectedCategory = "Tất cả";
   String _searchText = "";
   bool _isSearchFocused = false;
+  String? _currentLocationName;
 
   final List<String> _categories = ["Tất cả", "Homestay", "Hotel", "Motel"];
 
@@ -36,21 +37,15 @@ class _MainViewState extends State<MainView> {
   }
 
   Future<void> _loadStays() async {
-    // 1. Load from local database first for instant startup feedback
-    final stays = await DatabaseService.instance.getAllStays();
-    setState(() {
-      _stays = stays.isEmpty ? Stay.sampleData : stays;
-    });
-
-    // 2. Automatically locate user and search stays on startup
+    // 1. Automatically locate user and search stays for actual location on startup
     await _getCurrentLocationAndFetchStays(showErrorAlert: false, isInitial: true);
 
-    // 3. Run scheduled weekly sync check in the background
+    // 2. Run scheduled weekly sync check in the background
     SyncService.checkAndSync().then((didSync) async {
       if (didSync) {
         // If data was updated from remote, reload database and refresh UI
         final updatedStays = await DatabaseService.instance.getAllStays();
-        if (mounted) {
+        if (mounted && _stays.isEmpty) {
           setState(() {
             _stays = updatedStays;
           });
@@ -169,7 +164,28 @@ class _MainViewState extends State<MainView> {
         ),
       );
       
-      print('GPS User Position: Lat: ${position.latitude}, Lon: ${position.longitude}');
+      debugPrint('GPS User Position: Lat: ${position.latitude}, Lon: ${position.longitude}');
+
+      // Reverse geocode user coordinates immediately to get city/area name
+      String detectedCity = 'khu vực của bạn';
+      try {
+        List<Placemark> placemarks = await placemarkFromCoordinates(
+          position.latitude,
+          position.longitude,
+        );
+        if (placemarks.isNotEmpty) {
+          final pm = placemarks.first;
+          detectedCity = pm.subAdministrativeArea ?? pm.locality ?? pm.administrativeArea ?? 'khu vực của bạn';
+        }
+      } catch (e) {
+        debugPrint('Reverse geocoding error: $e');
+      }
+
+      if (mounted) {
+        setState(() {
+          _currentLocationName = detectedCity;
+        });
+      }
 
       // 4. Crawl stays, fetch from OpenStreetMap (OSM) live, or query SQLite stays near coordinates within 15km
       var crawledStays = await SyncService.crawlNearbyStays(
@@ -196,121 +212,109 @@ class _MainViewState extends State<MainView> {
         );
       }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        
-        if (crawledStays.isEmpty) {
-          // Show alert dialog if no stays found within 15km
-          _showAlertDialog(
-            'Không tìm thấy kết quả', 
-            'Không tìm thấy nơi cư trú nào xung quanh bạn trong bán kính 15km. Hệ thống sẽ tự động hiển thị danh sách các chỗ nghỉ dự phòng tại khu vực của bạn.'
-          );
-          
-          // Reverse geocode user coordinates to get city name
-          String cityName = 'khu vực của bạn';
-          try {
-            List<Placemark> placemarks = await placemarkFromCoordinates(
-              position.latitude,
-              position.longitude,
-            );
-            if (placemarks.isNotEmpty) {
-              final pm = placemarks.first;
-              cityName = pm.locality ?? pm.subAdministrativeArea ?? pm.administrativeArea ?? 'khu vực của bạn';
-            }
-          } catch (e) {
-            print('Reverse geocoding error: $e');
-          }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      
+      if (crawledStays.isEmpty) {
+        // Show alert dialog if no stays found within 15km
+        _showAlertDialog(
+          'Không tìm thấy kết quả', 
+          'Không tìm thấy nơi cư trú nào xung quanh bạn trong bán kính 15km. Hệ thống sẽ tự động hiển thị danh sách các chỗ nghỉ dự phòng tại khu vực $detectedCity.'
+        );
 
-          print('Generating mock stays at GPS position in $cityName...');
-          final mockStays = [
-            Stay(
-              id: 'mock_local_1_${position.latitude}',
-              name: 'Homestay Cỏ Xanh ($cityName)',
-              location: 'Cách vị trí của bạn 0.8 km • $cityName',
-              type: 'Homestay',
-              price: '550k/đêm',
-              rating: 4.8,
-              note: 'Homestay vườn sinh thái xanh mát tại $cityName, chủ nhà siêu thân thiện.',
-              iconName: 'terrain',
-              color: const Color(0xFF4F8F7A),
-              latitude: position.latitude + 0.005,
-              longitude: position.longitude - 0.003,
-              reviews: [],
-            ),
-            Stay(
-              id: 'mock_local_2_${position.latitude}',
-              name: 'Grand Central Hotel ($cityName)',
-              location: 'Cách vị trí của bạn 1.5 km • Trung tâm $cityName',
-              type: 'Hotel',
-              price: '1.2tr/đêm',
-              rating: 4.7,
-              note: 'Khách sạn sang trọng đầy đủ tiện nghi tại $cityName, hồ bơi vô cực.',
-              iconName: 'business',
-              color: const Color(0xFF296EAB),
-              latitude: position.latitude - 0.008,
-              longitude: position.longitude + 0.006,
-              reviews: [],
-            ),
-            Stay(
-              id: 'mock_local_3_${position.latitude}',
-              name: 'Nhà nghỉ Hoa Hồng ($cityName)',
-              location: 'Cách vị trí của bạn 2.1 km • $cityName',
-              type: 'Motel',
-              price: '300k/đêm',
-              rating: 4.2,
-              note: 'Nhà nghỉ bình dân sạch sẽ tại $cityName, an ninh tốt, mở cửa 24/7.',
-              iconName: 'hotel',
-              color: const Color(0xFFBF6B47),
-              latitude: position.latitude + 0.012,
-              longitude: position.longitude - 0.010,
-              reviews: [],
-            ),
-          ];
+        debugPrint('Generating mock stays at GPS position in $detectedCity...');
+        final mockStays = [
+          Stay(
+            id: 'mock_local_1_${position.latitude}',
+            name: 'Homestay Cỏ Xanh ($detectedCity)',
+            location: 'Cách vị trí của bạn 0.8 km • $detectedCity',
+            type: 'Homestay',
+            price: '550k/đêm',
+            rating: 4.8,
+            note: 'Homestay vườn sinh thái xanh mát tại $detectedCity, chủ nhà siêu thân thiện.',
+            iconName: 'terrain',
+            color: const Color(0xFF4F8F7A),
+            latitude: position.latitude + 0.005,
+            longitude: position.longitude - 0.003,
+            reviews: [],
+          ),
+          Stay(
+            id: 'mock_local_2_${position.latitude}',
+            name: 'Grand Central Hotel ($detectedCity)',
+            location: 'Cách vị trí của bạn 1.5 km • Trung tâm $detectedCity',
+            type: 'Hotel',
+            price: '1.2tr/đêm',
+            rating: 4.7,
+            note: 'Khách sạn sang trọng đầy đủ tiện nghi tại $detectedCity, hồ bơi vô cực.',
+            iconName: 'business',
+            color: const Color(0xFF296EAB),
+            latitude: position.latitude - 0.008,
+            longitude: position.longitude + 0.006,
+            reviews: [],
+          ),
+          Stay(
+            id: 'mock_local_3_${position.latitude}',
+            name: 'Nhà nghỉ Hoa Hồng ($detectedCity)',
+            location: 'Cách vị trí của bạn 2.1 km • $detectedCity',
+            type: 'Motel',
+            price: '300k/đêm',
+            rating: 4.2,
+            note: 'Nhà nghỉ bình dân sạch sẽ tại $detectedCity, an ninh tốt, mở cửa 24/7.',
+            iconName: 'hotel',
+            color: const Color(0xFFBF6B47),
+            latitude: position.latitude + 0.012,
+            longitude: position.longitude - 0.010,
+            reviews: [],
+          ),
+        ];
 
-          final db = await DatabaseService.instance.database;
-          for (var stay in mockStays) {
-            await db.insert(
-              'stays',
-              {
-                'id': stay.id,
-                'name': stay.name,
-                'location': stay.location,
-                'type': stay.type,
-                'price': stay.price,
-                'rating': stay.rating,
-                'note': stay.note,
-                'iconName': stay.iconName,
-                'color': '0x${stay.color.value.toRadixString(16).toUpperCase()}',
-                'latitude': stay.latitude,
-                'longitude': stay.longitude,
-              },
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-          }
-
-          setState(() {
-            _stays = mockStays;
-            _searchText = ""; 
-            _selectedCategory = "Tất cả";
-          });
-        } else {
-          setState(() {
-            _stays = crawledStays;
-            _searchText = ""; 
-            _selectedCategory = "Tất cả";
-          });
-          
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('✅ Đã hiển thị ${crawledStays.length} chỗ ở tương ứng quanh vị trí của bạn!'),
-              backgroundColor: const Color(0xFF1E6059),
-              duration: const Duration(seconds: 4),
-            ),
+        final db = await DatabaseService.instance.database;
+        for (var stay in mockStays) {
+          await db.insert(
+            'stays',
+            {
+              'id': stay.id,
+              'name': stay.name,
+              'location': stay.location,
+              'type': stay.type,
+              'price': stay.price,
+              'rating': stay.rating,
+              'note': stay.note,
+              'iconName': stay.iconName,
+              'color': '0x${stay.color.toARGB32().toRadixString(16).toUpperCase()}',
+              'latitude': stay.latitude,
+              'longitude': stay.longitude,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
+
+        if (!mounted) return;
+        setState(() {
+          _stays = mockStays;
+          _currentLocationName = detectedCity;
+          _searchText = ""; 
+          _selectedCategory = "Tất cả";
+        });
+      } else {
+        if (!mounted) return;
+        setState(() {
+          _stays = crawledStays;
+          _currentLocationName = detectedCity;
+          _searchText = ""; 
+          _selectedCategory = "Tất cả";
+        });
+        
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('✅ Đã hiển thị ${crawledStays.length} chỗ ở tương ứng quanh $detectedCity!'),
+            backgroundColor: const Color(0xFF1E6059),
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     } catch (e) {
-      print('GPS Location Error: $e');
+      debugPrint('GPS Location Error: $e');
       if (showErrorAlert && mounted) {
         _showAlertDialog('Lỗi định vị', 'Không thể lấy vị trí của bạn: $e');
       }
@@ -320,9 +324,9 @@ class _MainViewState extends State<MainView> {
 
   Future<void> _loadAllStaysFallback() async {
     final allStays = await DatabaseService.instance.getAllStays();
-    if (mounted && allStays.isNotEmpty) {
+    if (mounted) {
       setState(() {
-        _stays = allStays;
+        _stays = allStays.isNotEmpty ? allStays : Stay.sampleData;
       });
     }
   }
@@ -367,7 +371,10 @@ class _MainViewState extends State<MainView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const HeaderWidget(),
+                        HeaderWidget(
+                          locationName: _currentLocationName,
+                          onLocationTap: () => _getCurrentLocationAndFetchStays(showErrorAlert: true),
+                        ),
                         const SizedBox(height: 24),
                         SearchBarWidget(
                           text: _searchText,

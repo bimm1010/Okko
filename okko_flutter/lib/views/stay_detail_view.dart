@@ -455,19 +455,33 @@ class _StayDetailViewState extends State<StayDetailView> {
                                   _buildSubRatingSlider("Ảnh thực tế", _photoAccuracyRating, (v) => setState(() => _photoAccuracyRating = v)),
                                   _buildSubRatingSlider("Chủ nhà / NV", _hostRating, (v) => setState(() => _hostRating = v)),
                                   
-                                  SwitchListTile.adaptive(
-                                    title: const Text("Không có phụ thu ẩn", style: TextStyle(fontSize: 12)),
-                                    value: _noSurcharges,
-                                    activeTrackColor: const Color(0xFF1E6059),
-                                    contentPadding: EdgeInsets.zero,
-                                    onChanged: (val) => setState(() => _noSurcharges = val),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 4.0),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text("Không có phụ thu ẩn", style: TextStyle(fontSize: 12)),
+                                        Switch.adaptive(
+                                          value: _noSurcharges,
+                                          activeTrackColor: const Color(0xFF1E6059),
+                                          onChanged: (val) => setState(() => _noSurcharges = val),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                  SwitchListTile.adaptive(
-                                    title: const Text("Khu vực xung quanh an toàn", style: TextStyle(fontSize: 12)),
-                                    value: _neighborhoodSafe,
-                                    activeTrackColor: const Color(0xFF1E6059),
-                                    contentPadding: EdgeInsets.zero,
-                                    onChanged: (val) => setState(() => _neighborhoodSafe = val),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 4.0),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text("Khu vực xung quanh an toàn", style: TextStyle(fontSize: 12)),
+                                        Switch.adaptive(
+                                          value: _neighborhoodSafe,
+                                          activeTrackColor: const Color(0xFF1E6059),
+                                          onChanged: (val) => setState(() => _neighborhoodSafe = val),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                   
                                   TextField(
@@ -678,7 +692,7 @@ class _RatingRow extends StatelessWidget {
             color: Colors.black.withValues(alpha: 0.06),
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
-              widthFactor: value / 5.0,
+              widthFactor: (value / 5.0).clamp(0.0, 1.0),
               child: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(

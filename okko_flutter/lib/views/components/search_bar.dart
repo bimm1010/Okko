@@ -119,7 +119,7 @@ class _SearchBarWidgetState extends State<SearchBarWidget> {
                       focusNode: _focusNode,
                       onChanged: widget.onChanged,
                       decoration: InputDecoration(
-                        hintText: "Tìm Đà Lạt, Hội An, Sapa...",
+                        hintText: "Tìm kiếm chỗ ở gần bạn, homestay, hotel...",
                         hintStyle: TextStyle(
                           color: widget.isFocused
                               ? const Color(0xFF2E4D5C)

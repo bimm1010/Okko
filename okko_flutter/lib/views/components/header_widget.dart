@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 
 class HeaderWidget extends StatelessWidget {
-  const HeaderWidget({super.key});
+  final String? locationName;
+  final VoidCallback? onLocationTap;
+
+  const HeaderWidget({
+    super.key,
+    this.locationName,
+    this.onLocationTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +36,43 @@ class HeaderWidget extends StatelessWidget {
                   color: Colors.black.withValues(alpha: 0.55),
                 ),
               ),
+              if (locationName != null && locationName!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: onLocationTap,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E6059).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFF1E6059).withValues(alpha: 0.25),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.location_on_rounded,
+                          size: 14,
+                          color: Color(0xFF1E6059),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          locationName!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF1E6059),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -42,3 +86,4 @@ class HeaderWidget extends StatelessWidget {
     );
   }
 }
+

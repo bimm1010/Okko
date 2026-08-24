@@ -114,5 +114,71 @@ class TestOKKOBackend(unittest.TestCase):
             except Exception as e:
                 print(f"\nBUG CONFIRMED: OSM scraper crashed on malformed item: {type(e)} - {e}")
 
+    def test_11_crawl_nearby_hanoi_location(self):
+        """Test /api/crawl_nearby when user is in Hanoi (Hoàn Kiếm)."""
+        hanoi_lat, hanoi_lon = 21.0285, 105.8542
+        radius = 5.0
+        response = self.client.get(f"/api/crawl_nearby?lat={hanoi_lat}&lon={hanoi_lon}&radius_km={radius}")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertIsInstance(data, list)
+        self.assertGreaterEqual(len(data), 1, "Should return places near Hanoi location")
+
+        for item in data:
+            self.assertIn("name", item)
+            self.assertIn("latitude", item)
+            self.assertIn("longitude", item)
+            self.assertIn("distance_km", item)
+            # Distance must be within radius
+            self.assertLessEqual(item["distance_km"], radius, f"Stay {item['name']} exceeded radius {radius}km")
+            # Verify coordinates are near Hanoi (lat between 20.0 and 22.0, lon between 105.0 and 107.0)
+            self.assertTrue(20.0 <= item["latitude"] <= 22.0, f"Latitude {item['latitude']} not near Hanoi")
+            self.assertTrue(105.0 <= item["longitude"] <= 107.0, f"Longitude {item['longitude']} not near Hanoi")
+
+    def test_12_crawl_nearby_hcmc_location(self):
+        """Test /api/crawl_nearby when user is in TP. Ho Chi Minh (District 1)."""
+        hcmc_lat, hcmc_lon = 10.7769, 106.7009
+        radius = 5.0
+        response = self.client.get(f"/api/crawl_nearby?lat={hcmc_lat}&lon={hcmc_lon}&radius_km={radius}")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertIsInstance(data, list)
+        self.assertGreaterEqual(len(data), 1, "Should return places near HCMC location")
+
+        for item in data:
+            self.assertLessEqual(item["distance_km"], radius)
+            self.assertTrue(10.0 <= item["latitude"] <= 11.5, f"Latitude {item['latitude']} not near HCMC")
+            self.assertTrue(106.0 <= item["longitude"] <= 107.5, f"Longitude {item['longitude']} not near HCMC")
+
+    def test_13_crawl_nearby_danang_location(self):
+        """Test /api/crawl_nearby when user is in Da Nang (Dragon Bridge / Hai Chau)."""
+        danang_lat, danang_lon = 16.0601, 108.2237
+        radius = 4.0
+        response = self.client.get(f"/api/crawl_nearby?lat={danang_lat}&lon={danang_lon}&radius_km={radius}")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertIsInstance(data, list)
+        self.assertGreaterEqual(len(data), 1, "Should return places near Da Nang location")
+
+        for item in data:
+            self.assertLessEqual(item["distance_km"], radius)
+            self.assertTrue(15.5 <= item["latitude"] <= 16.5, f"Latitude {item['latitude']} not near Da Nang")
+            self.assertTrue(107.5 <= item["longitude"] <= 109.0, f"Longitude {item['longitude']} not near Da Nang")
+
+    def test_14_crawl_nearby_accuracy_and_sorting(self):
+        """Verify that returned nearby places are sorted in ascending order of distance and distances match Haversine calculation."""
+        user_lat, user_lon = 21.0285, 105.8542
+        response = self.client.get(f"/api/crawl_nearby?lat={user_lat}&lon={user_lon}&radius_km=5.0")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+
+        distances = [item["distance_km"] for item in data]
+        self.assertEqual(distances, sorted(distances), "Results must be sorted by distance ascending")
+
+        for item in data:
+            computed_dist = haversine_distance(user_lat, user_lon, item["latitude"], item["longitude"])
+            self.assertAlmostEqual(item["distance_km"], computed_dist, places=1,
+                                   msg=f"Item distance {item['distance_km']} doesn't match computed {computed_dist}")
+
 if __name__ == "__main__":
     unittest.main()

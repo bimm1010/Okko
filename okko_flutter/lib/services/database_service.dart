@@ -26,7 +26,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
       onOpen: _seedDB,
@@ -70,8 +70,8 @@ class DatabaseService {
         )
       ''');
     }
-    if (oldVersion < 4) {
-      // Upgrade from v3 to v4: Clear stays and metadata to force a fresh seed with correct Dalat coordinates
+    if (oldVersion < 5) {
+      // Upgrade to v5: Clear old stale stays to force a fresh seed matching user location
       try {
         await db.delete('stays');
         await db.delete('metadata');
@@ -83,11 +83,11 @@ class DatabaseService {
     // Check if database is already seeded
     final List<Map<String, dynamic>> maps = await db.query('stays');
     if (maps.isNotEmpty) {
-      print('Database already seeded with ${maps.length} stays.');
+      debugPrint('Database already seeded with ${maps.length} stays.');
       return;
     }
 
-    print('Seeding database with static JSON stays...');
+    debugPrint('Seeding database with static JSON stays...');
     try {
       final String jsonString = await rootBundle.loadString('assets/data/stays.json');
       final List<dynamic> jsonList = jsonDecode(jsonString);
@@ -109,9 +109,9 @@ class DatabaseService {
         });
       }
       await batch.commit(noResult: true);
-      print('Database seeding completed successfully!');
+      debugPrint('Database seeding completed successfully!');
     } catch (e) {
-      print('Error seeding database: $e');
+      debugPrint('Error seeding database: $e');
     }
   }
 
@@ -158,7 +158,8 @@ class DatabaseService {
     const double p = 0.017453292519943295; // Pi / 180
     final double a = 0.5 - cos((lat2 - lat1) * p) / 2 +
         cos(lat1 * p) * cos(lat2 * p) * (1 - cos((lon2 - lon1) * p)) / 2;
-    return 12742 * asin(sqrt(a)); // 2 * R where R = 6371 km
+    final double clampedA = a.clamp(0.0, 1.0);
+    return 12742 * asin(sqrt(clampedA)); // 2 * R where R = 6371 km
   }
 
   Future<List<Stay>> getNearbyStays({

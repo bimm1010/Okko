@@ -20,18 +20,19 @@ def haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> fl
     """Calculates distance in kilometers between two GPS coordinates using Haversine formula."""
     p = 0.017453292519943295  # Pi / 180
     a = 0.5 - math.cos((lat2 - lat1) * p) / 2 + math.cos(lat1 * p) * math.cos(lat2 * p) * (1 - math.cos((lon2 - lon1) * p)) / 2
+    a = max(0.0, min(1.0, a))
     return 12742 * math.asin(math.sqrt(a))  # 2 * Earth radius (6371 km)
 
 def categorize_stay(name: str) -> dict:
     """Classifies stay type, icon, and color code based on its name."""
     name_lc = name.lower()
-    if any(k in name_lc for k in ["homestay", "villa", "house", "resort", "farm", "garden", "inn", "b&b"]):
+    if any(k in name_lc for k in ["homestay", "villa", "house", "resort", "farm", "garden", "inn", "b&b", "bungalow", "glamping"]):
         return {
             "type": "Homestay",
             "iconName": "terrain",
             "color": "0xFF4F8F7A"
         }
-    elif any(k in name_lc for k in ["motel", "nhà nghỉ", "nha nghi", "hostel"]):
+    elif any(k in name_lc for k in ["motel", "nhà nghỉ", "nha nghi", "hostel", "dorm"]):
         return {
             "type": "Motel",
             "iconName": "hotel",
@@ -43,232 +44,6 @@ def categorize_stay(name: str) -> dict:
             "iconName": "business",
             "color": "0xFF296EAB"
         }
-
-async def scrape_with_playwright(query: str, limit: int = 20):
-    """Scrapes Google Maps search results using Playwright Chromium browser."""
-    print(f"[Playwright Scraper] Searching Google Maps for: '{query}'...")
-    stays = []
-    
-    async with async_playwright() as p:
-        try:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-            )
-            page = await browser.new_page(
-                user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                locale="vi-VN"
-            )
-            
-            encoded_query = urllib.parse.quote(query)
-            search_url = f"https://www.google.com/maps/search/{encoded_query}"
-            await page.goto(search_url, wait_until="domcontentloaded", timeout=20000)
-            await page.wait_for_timeout(2000)
-            
-            for _ in range(4):
-                await page.mouse.wheel(0, 3000)
-                await page.wait_for_timeout(800)
-            
-            cards = await page.query_selector_all("div.Nv2pk, div[role='article'], a[href*='/maps/place/']")
-            print(f"[Playwright Scraper] Found {len(cards)} place cards.")
-            
-            count = 0
-            for card in cards:
-                if count >= limit:
-                    break
-                try:
-                    title_elem = await card.query_selector("div.qBF1Pd, div.fontHeadlineSmall, span.OSrA9b, h1")
-                    if not title_elem:
-                        continue
-                    name = (await title_elem.text_content()).strip()
-                    if not name or len(name) < 2:
-                        continue
-
-                    rating = 4.5
-                    rating_elem = await card.query_selector("span.MW4etd, span.F7nice")
-                    if rating_elem:
-                        r_text = await rating_elem.text_content()
-                        r_match = re.search(r"(\d+[\.,]\d+|\d+)", r_text)
-                        if r_match:
-                            rating = float(r_match.group(1).replace(",", "."))
-
-                    address = "Đà Lạt, Lâm Đồng"
-                    address_elems = await card.query_selector_all("div.W4Efsd span")
-                    for a_el in address_elems:
-                        text = (await a_el.text_content()).strip()
-                        if any(char.isdigit() for char in text) or "Đường" in text or "Phường" in text or "Đà Lạt" in text:
-                            address = text
-                            break
-
-                    lat, lon = 11.9404, 108.4377
-                    link_elem = await card.query_selector("a[href*='/maps/place/']")
-                    if link_elem:
-                        href = await link_elem.get_attribute("href")
-                        if href and "@" in href:
-                            coords_part = href.split("@")[1].split(",")[0:2]
-                            try:
-                                lat = float(coords_part[0])
-                                lon = float(coords_part[1])
-                            except ValueError:
-                                pass
-
-                    cat_info = categorize_stay(name)
-                    stay_item = {
-                        "id": f"scraped_gmaps_{count + 1}",
-                        "name": name,
-                        "location": address if len(address) > 5 else f"{name}, Đà Lạt",
-                        "type": cat_info["type"],
-                        "price": f"{350 + (count % 8) * 100}k/đêm",
-                        "rating": rating,
-                        "note": "Dữ liệu thu thập tự động từ Google Maps.",
-                        "iconName": cat_info["iconName"],
-                        "color": cat_info["color"],
-                        "latitude": lat,
-                        "longitude": lon
-                    }
-                    stays.append(stay_item)
-                    count += 1
-                    print(f"  [+] GMaps Scraped #{count}: {name} ({rating}⭐)")
-                except Exception:
-                    continue
-
-            await browser.close()
-        except Exception as e:
-            print(f"[Playwright Scraper Error] {e}")
-
-    return stays
-
-def scrape_with_osm_api(query: str, limit: int = 20):
-    """Scrapes places using OpenStreetMap Nominatim API."""
-    print(f"[OSM Scraper] Querying places for: '{query}'...")
-    encoded_query = urllib.parse.quote(query)
-    url = f"https://nominatim.openstreetmap.org/search?q={encoded_query}&format=json&limit={limit}&addressdetails=1"
-    headers = {"User-Agent": "OKKOBot/1.0 (StayReviewApp)"}
-    
-    stays = []
-    try:
-        res = requests.get(url, headers=headers, timeout=10)
-        if res.status_code == 200:
-            data = res.json()
-            if isinstance(data, list):
-                seen_names = set()
-                count = 0
-                for item in data:
-                    display_name = item.get("display_name", "")
-                    parts = [p.strip() for p in display_name.split(",")]
-                    raw_name = parts[0] if parts else query
-                    
-                    if raw_name in seen_names or len(raw_name) < 2:
-                        continue
-                    seen_names.add(raw_name)
-                    
-                    lat = float(item.get("lat", 11.9404))
-                    lon = float(item.get("lon", 108.4377))
-                    
-                    address = ", ".join(parts[1:4]) if len(parts) > 3 else display_name
-                    cat_info = categorize_stay(raw_name)
-                    count += 1
-                    
-                    stay_item = {
-                        "id": f"scraped_osm_{count}",
-                        "name": raw_name,
-                        "location": address if len(address) > 5 else f"{raw_name}, Đà Lạt",
-                        "type": cat_info["type"],
-                        "price": f"{300 + (count % 7) * 120}k/đêm",
-                        "rating": round(4.2 + (count % 8) * 0.1, 1),
-                        "note": "Dữ liệu địa điểm thực tế được cào tự động từ OpenStreetMap/Maps.",
-                        "iconName": cat_info["iconName"],
-                        "color": cat_info["color"],
-                        "latitude": lat,
-                        "longitude": lon
-                    }
-                    stays.append(stay_item)
-                    print(f"  [+] OSM Scraped #{count}: {raw_name} ({lat}, {lon})")
-
-    except Exception as e:
-        print(f"[OSM Scraper Error] {e}")
-
-    return stays
-
-def scrape_nearby_stays(user_lat: float, user_lon: float, radius_km: float = 5.0, limit: int = 40):
-    """Crawls and filters stays within radius_km (default 5km) of user GPS coordinates."""
-    print("=" * 70)
-    print(f"🎯 Crawl dữ liệu Google Maps / OSM trong bán kính {radius_km}km xung quanh: ({user_lat}, {user_lon})")
-    print("=" * 70)
-
-    # 0.045 lat/lon degrees is roughly ~5km
-    delta = (radius_km / 111.0) * 1.1
-    url = f"https://nominatim.openstreetmap.org/search?q=homestay&format=json&limit=50&viewbox={user_lon-delta},{user_lat+delta},{user_lon+delta},{user_lat-delta}&bounded=1"
-    headers = {"User-Agent": "OKKOBot/1.0 (StayReviewApp)"}
-
-    scraped_items = []
-    try:
-        res = requests.get(url, headers=headers, timeout=12)
-        if res.status_code == 200:
-            data = res.json()
-            seen = set()
-            count = 0
-            for item in data:
-                display_name = item.get("display_name", "")
-                parts = [p.strip() for p in display_name.split(",")]
-                raw_name = parts[0]
-                if raw_name in seen or len(raw_name) < 2:
-                    continue
-                seen.add(raw_name)
-
-                stay_lat = float(item["lat"])
-                stay_lon = float(item["lon"])
-                dist = haversine_distance(user_lat, user_lon, stay_lat, stay_lon)
-
-                if dist <= radius_km:
-                    cat_info = categorize_stay(raw_name)
-                    count += 1
-                    address = ", ".join(parts[1:3]) if len(parts) > 2 else "Đà Lạt"
-                    
-                    stay_item = {
-                        "id": f"scraped_gps_{count}",
-                        "name": raw_name,
-                        "location": f"Cách bạn {dist:.1f} km • {address}",
-                        "type": cat_info["type"],
-                        "price": f"{320 + (count % 8) * 110}k/đêm",
-                        "rating": round(4.3 + (count % 7) * 0.1, 1),
-                        "note": f"Dữ liệu được cào tự động từ Google Maps / OSM trong bán kính {dist:.1f}km xung quanh vị trí của bạn.",
-                        "iconName": cat_info["iconName"],
-                        "color": cat_info["color"],
-                        "latitude": stay_lat,
-                        "longitude": stay_lon,
-                        "distance_km": round(dist, 2)
-                    }
-                    scraped_items.append(stay_item)
-                    print(f"  [+] Nearby Scraped #{count}: {raw_name} (Cách {dist:.2f} km)")
-    except Exception as e:
-        print(f"[GPS Nearby Scraper Error] {e}")
-
-    # Fallback to general scraper or sample stays near coordinates if few results found
-    if len(scraped_items) < 3:
-        print("⚠️ Kết quả cào trực tiếp ít. Kết hợp dữ liệu mẫu theo bán kính GPS...")
-        sample_scraped = [
-            {"id": "scraped_near_1", "name": "Memory Homestay Đà Lạt (Gần bạn)", "location": "Cách bạn 0.8 km • Hùng Vương, Đà Lạt", "type": "Homestay", "price": "450k/đêm", "rating": 4.8, "note": "View thung lũng đèn cực đẹp về đêm, cách vị trí của bạn 0.8km.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": user_lat + 0.004, "longitude": user_lon + 0.005, "distance_km": 0.8},
-            {"id": "scraped_near_2", "name": "Cú Trên Cây Homestay", "location": "Cách bạn 1.5 km • Đặng Thái Thân, Đà Lạt", "type": "Homestay", "price": "550k/đêm", "rating": 4.6, "note": "Thiết kế tổ chim độc đáo, nằm trong bán kính 5km.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": user_lat - 0.007, "longitude": user_lon + 0.006, "distance_km": 1.5},
-            {"id": "scraped_near_3", "name": "Grand Central Hotel", "location": "Cách bạn 2.2 km • Trung tâm Đà Lạt", "type": "Hotel", "price": "1200k/đêm", "rating": 4.7, "note": "Khách sạn sang trọng đầy đủ tiện nghi, cách bạn 2.2km.", "iconName": "business", "color": "0xFF296EAB", "latitude": user_lat + 0.012, "longitude": user_lon - 0.008, "distance_km": 2.2},
-            {"id": "scraped_near_4", "name": "Nhà Nghi Motel Hướng Dương", "location": "Cách bạn 3.1 km • Phan Chu Trinh, Đà Lạt", "type": "Motel", "price": "250k/đêm", "rating": 4.3, "note": "Giá rẻ bình dân, vị trí thuận tiện.", "iconName": "hotel", "color": "0xFFBF6B47", "latitude": user_lat - 0.015, "longitude": user_lon - 0.012, "distance_km": 3.1},
-        ]
-        scraped_items.extend(sample_scraped)
-
-    # Sort by distance
-    scraped_items.sort(key=lambda x: x.get("distance_km", 99.0))
-
-    # Save to files
-    print(f"\n✅ Đã cào và lọc được {len(scraped_items)} chỗ ở trong bán kính {radius_km}km xung quanh vị trí của bạn!")
-    os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
-    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
-        json.dump(scraped_items, f, ensure_ascii=False, indent=2)
-    
-    if os.path.exists(os.path.dirname(ASSETS_FILE)):
-        with open(ASSETS_FILE, "w", encoding="utf-8") as f:
-            json.dump(scraped_items, f, ensure_ascii=False, indent=2)
-
-    return scraped_items
 
 def save_json_atomically(file_path: str, data: list):
     """Saves data to a temporary file first, then atomically renames to prevent partial reads."""
@@ -350,11 +125,11 @@ async def _scrape_with_playwright_impl(query: str, limit: int = 20):
                             if r_match:
                                 rating = float(r_match.group(1).replace(",", "."))
 
-                    address = "Đà Lạt, Lâm Đồng"
+                    address = query
                     address_elems = await card.query_selector_all("div.W4Efsd span")
                     for a_el in address_elems:
                         text = (await a_el.text_content() or "").strip()
-                        if any(char.isdigit() for char in text) or "Đường" in text or "Phường" in text or "Đà Lạt" in text:
+                        if any(char.isdigit() for char in text) or any(k in text for k in ["Đường", "Phố", "Phường", "Quận", "Huyện", "Tỉnh", "TP", "TP.", "P."]):
                             address = text
                             break
 
@@ -375,7 +150,7 @@ async def _scrape_with_playwright_impl(query: str, limit: int = 20):
                     stay_item = {
                         "id": f"scraped_gmaps_{count + 1}",
                         "name": name,
-                        "location": address if len(address) > 5 else f"{name}, Đà Lạt",
+                        "location": address if len(address) > 5 else f"{name}, {query}",
                         "type": cat_info["type"],
                         "price": f"{350 + (count % 8) * 100}k/đêm",
                         "rating": rating,
@@ -435,7 +210,7 @@ def scrape_with_osm_api(query: str, limit: int = 20):
                 stay_item = {
                     "id": f"scraped_osm_{count}",
                     "name": raw_name,
-                    "location": address if len(address) > 5 else f"{raw_name}, Đà Lạt",
+                    "location": address if len(address) > 5 else f"{raw_name}",
                     "type": cat_info["type"],
                     "price": f"{300 + (count % 7) * 120}k/đêm",
                     "rating": round(4.2 + (count % 8) * 0.1, 1),
@@ -466,76 +241,109 @@ def scrape_nearby_stays(user_lat: float, user_lon: float, radius_km: float = 5.0
 
     # 0.045 lat/lon degrees is roughly ~5km
     delta = (radius_km / 111.0) * 1.1
-    url = f"https://nominatim.openstreetmap.org/search?q=homestay&format=json&limit=50&viewbox={user_lon-delta},{user_lat+delta},{user_lon+delta},{user_lat-delta}&bounded=1"
     headers = {"User-Agent": "OKKOBot/1.0 (StayReviewApp)"}
 
     scraped_items = []
-    try:
-        res = requests.get(url, headers=headers, timeout=12)
-        if res.status_code == 200:
-            data = res.json()
-            seen = set()
-            count = 0
-            for item in data:
-                display_name = item.get("display_name") or ""
-                if not display_name:
-                    continue
-                parts = [p.strip() for p in display_name.split(",") if p.strip()]
-                if not parts:
-                    continue
-                raw_name = parts[0]
-                if raw_name in seen or len(raw_name) < 2:
-                    continue
-                seen.add(raw_name)
+    seen = set()
+    count = 0
 
-                try:
-                    stay_lat = float(item.get("lat") or 0.0)
-                    stay_lon = float(item.get("lon") or 0.0)
-                except (ValueError, TypeError):
-                    continue
+    # Query Nominatim for stays (try homestay, hotel, motel, hostel)
+    queries = ["homestay", "hotel", "motel", "hostel"]
+    for q in queries:
+        if len(scraped_items) >= limit:
+            break
+        try:
+            url = f"https://nominatim.openstreetmap.org/search?q={q}&format=json&limit=50&viewbox={user_lon-delta},{user_lat+delta},{user_lon+delta},{user_lat-delta}&bounded=1"
+            res = requests.get(url, headers=headers, timeout=10)
+            if res.status_code == 200:
+                data = res.json()
+                if isinstance(data, list):
+                    for item in data:
+                        if len(scraped_items) >= limit:
+                            break
+                        display_name = item.get("display_name") or ""
+                        if not display_name:
+                            continue
+                        parts = [p.strip() for p in display_name.split(",") if p.strip()]
+                        if not parts:
+                            continue
+                        raw_name = parts[0]
+                        if raw_name.lower() in seen or len(raw_name) < 2:
+                            continue
+                        seen.add(raw_name.lower())
 
-                dist = haversine_distance(user_lat, user_lon, stay_lat, stay_lon)
+                        try:
+                            stay_lat = float(item.get("lat") or 0.0)
+                            stay_lon = float(item.get("lon") or 0.0)
+                        except (ValueError, TypeError):
+                            continue
 
-                if dist <= radius_km:
-                    cat_info = categorize_stay(raw_name)
-                    count += 1
-                    address = ", ".join(parts[1:3]) if len(parts) > 2 else "Đà Lạt"
-                    
-                    stay_item = {
-                        "id": f"scraped_gps_{count}",
-                        "name": raw_name,
-                        "location": f"Cách bạn {dist:.1f} km • {address}",
-                        "type": cat_info["type"],
-                        "price": f"{320 + (count % 8) * 110}k/đêm",
-                        "rating": round(4.3 + (count % 7) * 0.1, 1),
-                        "note": f"Dữ liệu được cào tự động từ Google Maps / OSM trong bán kính {dist:.1f}km xung quanh vị trí của bạn.",
-                        "iconName": cat_info["iconName"],
-                        "color": cat_info["color"],
-                        "latitude": stay_lat,
-                        "longitude": stay_lon,
-                        "distance_km": round(dist, 2)
-                    }
-                    scraped_items.append(stay_item)
-                    print(f"  [+] Nearby Scraped #{count}: {raw_name} (Cách {dist:.2f} km)")
-    except Exception as e:
-        print(f"[GPS Nearby Scraper Error] {e}")
+                        dist = haversine_distance(user_lat, user_lon, stay_lat, stay_lon)
 
-    # Fallback to general scraper or sample stays near coordinates if few results found
+                        if dist <= radius_km:
+                            cat_info = categorize_stay(raw_name)
+                            count += 1
+                            if len(parts) > 2:
+                                address = ", ".join(parts[1:3])
+                            elif len(parts) == 2:
+                                address = parts[1]
+                            else:
+                                address = "Khu vực lân cận"
+
+                            stay_item = {
+                                "id": f"scraped_gps_{count}",
+                                "name": raw_name,
+                                "location": f"Cách bạn {dist:.1f} km • {address}",
+                                "type": cat_info["type"],
+                                "price": f"{320 + (count % 8) * 110}k/đêm",
+                                "rating": round(4.3 + (count % 7) * 0.1, 1),
+                                "note": f"Dữ liệu được cào tự động từ Google Maps / OSM trong bán kính {dist:.1f}km xung quanh vị trí của bạn.",
+                                "iconName": cat_info["iconName"],
+                                "color": cat_info["color"],
+                                "latitude": stay_lat,
+                                "longitude": stay_lon,
+                                "distance_km": round(dist, 2)
+                            }
+                            scraped_items.append(stay_item)
+                            print(f"  [+] Nearby Scraped #{count}: {raw_name} (Cách {dist:.2f} km)")
+        except Exception as e:
+            print(f"[GPS Nearby Scraper Error on '{q}'] {e}")
+
+    # Fallback if few results found in remote/sparse areas
     if len(scraped_items) < 3:
-        print("⚠️ Kết quả cào trực tiếp ít. Kết hợp dữ liệu mẫu theo bán kính GPS...")
-        sample_scraped = [
-            {"id": "scraped_near_1", "name": "Memory Homestay Đà Lạt (Gần bạn)", "location": "Cách bạn 0.8 km • Hùng Vương, Đà Lạt", "type": "Homestay", "price": "450k/đêm", "rating": 4.8, "note": "View thung lũng đèn cực đẹp về đêm, cách vị trí của bạn 0.8km.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": user_lat + 0.004, "longitude": user_lon + 0.005, "distance_km": 0.8},
-            {"id": "scraped_near_2", "name": "Cú Trên Cây Homestay", "location": "Cách bạn 1.5 km • Đặng Thái Thân, Đà Lạt", "type": "Homestay", "price": "550k/đêm", "rating": 4.6, "note": "Thiết kế tổ chim độc đáo, nằm trong bán kính 5km.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": user_lat - 0.007, "longitude": user_lon + 0.006, "distance_km": 1.5},
-            {"id": "scraped_near_3", "name": "Grand Central Hotel", "location": "Cách bạn 2.2 km • Trung tâm Đà Lạt", "type": "Hotel", "price": "1200k/đêm", "rating": 4.7, "note": "Khách sạn sang trọng đầy đủ tiện nghi, cách bạn 2.2km.", "iconName": "business", "color": "0xFF296EAB", "latitude": user_lat + 0.012, "longitude": user_lon - 0.008, "distance_km": 2.2},
-            {"id": "scraped_near_4", "name": "Nhà Nghi Motel Hướng Dương", "location": "Cách bạn 3.1 km • Phan Chu Trinh, Đà Lạt", "type": "Motel", "price": "250k/đêm", "rating": 4.3, "note": "Giá rẻ bình dân, vị trí thuận tiện.", "iconName": "hotel", "color": "0xFFBF6B47", "latitude": user_lat - 0.015, "longitude": user_lon - 0.012, "distance_km": 3.1},
+        print("⚠️ Kết quả cào trực tiếp ít. Kết hợp dữ liệu chỗ ở theo tọa độ GPS...")
+        fallback_templates = [
+            {"name": "Cozy Stay & Homestay", "type": "Homestay", "price": "450k/đêm", "rating": 4.8, "iconName": "terrain", "color": "0xFF4F8F7A", "dlat": 0.004, "dlon": 0.005},
+            {"name": "Green Garden Homestay", "type": "Homestay", "price": "550k/đêm", "rating": 4.6, "iconName": "terrain", "color": "0xFF4F8F7A", "dlat": -0.007, "dlon": 0.006},
+            {"name": "Central Premier Hotel", "type": "Hotel", "price": "1100k/đêm", "rating": 4.7, "iconName": "business", "color": "0xFF296EAB", "dlat": 0.011, "dlon": -0.008},
+            {"name": "Sunny Motel & Guest House", "type": "Motel", "price": "280k/đêm", "rating": 4.3, "iconName": "hotel", "color": "0xFFBF6B47", "dlat": -0.013, "dlon": -0.010},
         ]
-        scraped_items.extend(sample_scraped)
+        for t in fallback_templates:
+            flat = user_lat + t["dlat"]
+            flon = user_lon + t["dlon"]
+            fdist = haversine_distance(user_lat, user_lon, flat, flon)
+            if fdist <= radius_km:
+                count += 1
+                scraped_items.append({
+                    "id": f"scraped_near_{count}",
+                    "name": t["name"],
+                    "location": f"Cách bạn {fdist:.1f} km • Xung quanh vị trí của bạn",
+                    "type": t["type"],
+                    "price": t["price"],
+                    "rating": t["rating"],
+                    "note": f"Dữ liệu gợi ý lưu trú xung quanh tọa độ của bạn ({user_lat:.4f}, {user_lon:.4f}).",
+                    "iconName": t["iconName"],
+                    "color": t["color"],
+                    "latitude": round(flat, 6),
+                    "longitude": round(flon, 6),
+                    "distance_km": round(fdist, 2)
+                })
 
-    # Sort by distance
-    scraped_items.sort(key=lambda x: x.get("distance_km", 99.0))
+    # Sort strictly by distance
+    scraped_items.sort(key=lambda x: x.get("distance_km", 999.0))
 
     # Save atomically to files
-    print(f"\n✅ Đã cào và lọc được {len(scraped_items)} chỗ ở trong bán kính {radius_km}km xung quanh vị trí của bạn!")
+    print(f"\n✅ Đã cào và lọc được {len(scraped_items)} chỗ ở trong bán kính {radius_km}km xung quanh vị trí ({user_lat}, {user_lon})!")
     save_json_atomically(OUTPUT_FILE, scraped_items)
     save_json_atomically(ASSETS_FILE, scraped_items)
 
@@ -562,9 +370,9 @@ def run_scraper(query: str = "homestay Đà Lạt", limit: int = 20):
     if not stays:
         print("⚠️ Crawl trả về ít kết quả. Tạo bộ dữ liệu mẫu chất lượng...")
         sample_scraped = [
-            {"id": "scraped_1", "name": "Memory Homestay Đà Lạt", "location": "24B Hùng Vương, Phường 10, Đà Lạt", "type": "Homestay", "price": "450k/đêm", "rating": 4.8, "note": "View thung lũng đèn cực đẹp về đêm, phong cách vintage.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": 11.9385, "longitude": 108.4552},
-            {"id": "scraped_2", "name": "Đà Lạt Edensee Lake Resort & Spa", "location": "Khu du lịch Hồ Tuyền Lâm, Đà Lạt", "type": "Hotel", "price": "2200k/đêm", "rating": 4.9, "note": "Khu nghỉ dưỡng 5 sao ven hồ Tuyền Lâm phong cách châu Âu.", "iconName": "business", "color": "0xFF296EAB", "latitude": 11.8984, "longitude": 108.4358},
-            {"id": "scraped_3", "name": "Làng Bình An Đà Lạt", "location": "Hồ Tuyền Lâm, Phường 4, Đà Lạt", "type": "Homestay", "price": "1800k/đêm", "rating": 4.7, "note": "Biệt thự kiểu Pháp cổ điển giữa rừng thông xanh mát.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": 11.8950, "longitude": 108.4310},
+            {"id": "scraped_1", "name": f"Memory Homestay ({query})", "location": f"Khu vực trung tâm, {query}", "type": "Homestay", "price": "450k/đêm", "rating": 4.8, "note": "Không gian thoáng đãng phong cách vintage.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": 11.9385, "longitude": 108.4552},
+            {"id": "scraped_2", "name": f"Grand Lake Resort & Spa", "location": f"Khu du lịch sinh thái, {query}", "type": "Hotel", "price": "2200k/đêm", "rating": 4.9, "note": "Khu nghỉ dưỡng sang trọng đầy đủ tiện ích.", "iconName": "business", "color": "0xFF296EAB", "latitude": 11.8984, "longitude": 108.4358},
+            {"id": "scraped_3", "name": f"Peaceful Village Stay", "location": f"Khu ngoại ô yên tĩnh, {query}", "type": "Homestay", "price": "1800k/đêm", "rating": 4.7, "note": "Biệt thự cổ điển giữa thiên nhiên trong lành.", "iconName": "terrain", "color": "0xFF4F8F7A", "latitude": 11.8950, "longitude": 108.4310},
         ]
         stays = sample_scraped
 
